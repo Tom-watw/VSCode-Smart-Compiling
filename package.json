@@ -1,0 +1,177 @@
+{
+  "name": "smart-compiling",
+  "displayName": "智能编译",
+  "description": "面向 C++ 算法竞赛的单文件编译运行工具。F9 强制编译，F11 按需编译并重启，Shift+F5 停止。",
+  "version": "1.0.0",
+  "publisher": "Tom-watw",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Tom-watw/VSCode-Smart-Compiling.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "activationEvents": [
+    "onLanguage:cpp"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "smartCompiling.rebuild",
+        "category": "智能编译",
+        "title": "强制重新编译"
+      },
+      {
+        "command": "smartCompiling.run",
+        "category": "智能编译",
+        "title": "编译并运行"
+      },
+      {
+        "command": "smartCompiling.stop",
+        "category": "智能编译",
+        "title": "停止"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "smartCompiling.rebuild",
+        "key": "f9",
+        "when": "isWorkspaceTrusted && (editorLangId == cpp && resourceScheme == file && !terminalFocus || terminalFocus && smartCompiling.hasSource)"
+      },
+      {
+        "command": "smartCompiling.run",
+        "key": "f11",
+        "when": "isWorkspaceTrusted && (editorLangId == cpp && resourceScheme == file && !terminalFocus || terminalFocus && smartCompiling.hasSource)"
+      },
+      {
+        "command": "smartCompiling.stop",
+        "key": "shift+f5",
+        "when": "smartCompiling.busy"
+      }
+    ],
+    "configuration": {
+      "title": "智能编译",
+      "properties": {
+        "smartCompiling.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "G++ 路径。留空时优先读取 C/C++ 扩展的编译器设置，再搜索 PATH 和常见 MSYS2 目录。",
+          "scope": "machine"
+        },
+        "smartCompiling.compilerArgs": {
+          "type": "array",
+          "default": [
+            "-std=gnu++23",
+            "-O2",
+            "-Wall"
+          ],
+          "description": "每项是一个参数。输入文件、输出文件和依赖选项由扩展管理。",
+          "items": {
+            "type": "string"
+          }
+        },
+        "smartCompiling.buildMode": {
+          "type": "string",
+          "default": "hash",
+          "description": "F11 的重新编译策略。F9 始终强制编译。",
+          "enum": [
+            "hash",
+            "timestamp",
+            "always"
+          ],
+          "enumDescriptions": [
+            "比较内容，撤销改动后可复用。",
+            "比较修改时间和文件大小。",
+            "每次重新编译。"
+          ]
+        },
+        "smartCompiling.checkHeaders": {
+          "type": "boolean",
+          "default": true,
+          "description": "跟踪 GCC -MMD 列出的非系统头文件。"
+        },
+        "smartCompiling.outputDirectory": {
+          "type": "string",
+          "default": "${fileDirname}",
+          "description": "可执行文件目录。相对路径以源文件所在目录为基准。"
+        },
+        "smartCompiling.workingDirectory": {
+          "type": "string",
+          "default": "${fileDirname}",
+          "description": "运行时工作目录，支持 ${fileDirname} 和 ${workspaceFolder}。"
+        },
+        "smartCompiling.runArgs": {
+          "type": "array",
+          "default": [],
+          "description": "传给程序的参数，每项一个。",
+          "items": {
+            "type": "string"
+          }
+        },
+        "smartCompiling.timeLimit": {
+          "type": "integer",
+          "default": 0,
+          "description": "运行时限（毫秒，包含等待输入）。0 表示不限时。",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "smartCompiling.clearTerminal": {
+          "type": "boolean",
+          "default": true,
+          "description": "重新运行时清空专用终端。"
+        },
+        "smartCompiling.focusTerminal": {
+          "type": "boolean",
+          "default": true,
+          "description": "启动程序后将焦点切换到终端。"
+        },
+        "smartCompiling.showCompileCommand": {
+          "type": "boolean",
+          "default": false,
+          "description": "在输出面板记录编译命令。"
+        },
+        "smartCompiling.showCompileTime": {
+          "type": "boolean",
+          "default": true,
+          "description": "显示编译耗时。"
+        },
+        "smartCompiling.showRunTime": {
+          "type": "boolean",
+          "default": true,
+          "description": "显示运行耗时（包含等待输入）。"
+        },
+        "smartCompiling.showExitCode": {
+          "type": "boolean",
+          "default": true,
+          "description": "显示退出码。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "vscode:prepublish": "npm run build",
+    "test": "npm run build && node --test test/*.test.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "1.90.0",
+    "typescript": "~5.8.3",
+    "@vscode/vsce": "^3.4.0"
+  }
+}
