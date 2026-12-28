@@ -1,77 +1,60 @@
 import * as v from 'vscode';
 
-// Reserve identical space before indentation on every line, without using the
-// breakpoint gutter. The zero-width space inherits the editor's line height.
-function strip(backgroundColor: string) {
+// Whole-line borders are painted behind the text. Unlike a "before" attachment,
+// they never change the horizontal position of the text or the caret.
+function strip(borderColor: string, width: number) {
     return v.window.createTextEditorDecorationType({
         isWholeLine: true,
-        before: {contentText: '\u200b', width: '4px', margin: '0 4px 0 0', backgroundColor}
+        borderStyle: 'solid',
+        borderWidth: '0 0 0 ' + width + 'px',
+        borderColor
     });
 }
 
 export function diagnosticStrips(ctx: v.ExtensionContext, problems: v.DiagnosticCollection) {
-    const normal = strip('transparent');
-    const error = strip('#AD0707');
-    const warning = strip('#667309');
-    const windows = new WeakMap<v.TextEditor, string>();
+    const error = strip('#FF0000', 4), narrowError = strip('#FF0000', 2);
+    const warning = strip('#667309', 4), narrowWarning = strip('#667309', 2);
+    const types = [error, narrowError, warning, narrowWarning];
 
-    function render(editor: v.TextEditor, scrolling = false) {
-        const {uri, languageId, lineCount} = editor.document;
-        const supported = uri.scheme === 'file' && (languageId === 'cpp' || problems.has(uri));
-        if (!supported || !v.workspace.getConfiguration('smartCompiling', uri).get('showDiagnosticIcons', true)) {
-            if (windows.delete(editor)) {
-                for (const type of [normal, error, warning]) editor.setDecorations(type, []);
-            }
-            return;
-        }
-
-        // Pad the visible ranges to avoid rebuilding on every scroll tick. Folded
-        // sections can separate these ranges by hundreds of thousands of lines.
-        const blocks = new Set<number>();
-        const size = 64;
-        for (const {start, end} of editor.visibleRanges) {
-            const first = Math.max(0, Math.floor(start.line / size) - 1);
-            const last = Math.min(Math.floor((lineCount - 1) / size), Math.floor(end.line / size) + 1);
-            for (let i = first; i <= last; i++) blocks.add(i);
-        }
-        const key = [...blocks].join(',');
-        if (scrolling && windows.get(editor) === key) return;
-        windows.set(editor, key);
-
+    function render(editor: v.TextEditor) {
+        const doc = editor.document;
+        const enabled = doc.uri.scheme === 'file' &&
+            v.workspace.getConfiguration('smartCompiling', doc.uri).get('showDiagnosticIcons', true);
         const levels = new Map<number, v.DiagnosticSeverity>();
-        for (const d of problems.get(uri) ?? []) {
+        for (const d of enabled ? problems.get(doc.uri) ?? [] : []) {
             const line = d.range.start.line;
+            if (line >= doc.lineCount) continue;
             if (d.severity === v.DiagnosticSeverity.Error ||
                 (d.severity === v.DiagnosticSeverity.Warning && !levels.has(line))) {
                 levels.set(line, d.severity);
             }
         }
-        const clear: v.Range[] = [], errors: v.Range[] = [], warnings: v.Range[] = [];
-        for (const block of blocks) {
-            const limit = Math.min((block + 1) * size, lineCount);
-            for (let line = block * size; line < limit; line++) {
-                const severity = levels.get(line);
-                const target = severity === v.DiagnosticSeverity.Error ? errors :
-                    severity === v.DiagnosticSeverity.Warning ? warnings : clear;
-                target.push(new v.Range(line, 0, line, 0));
-            }
+
+        // Only diagnostic lines need a decoration, even in very large files.
+        const ranges = new Map(types.map(type => [type, [] as v.Range[]]));
+        for (const [line, severity] of levels) {
+            const text = doc.lineAt(line).text;
+            const narrow = text.length > 0 && !/^\s/.test(text);
+            const type = severity === v.DiagnosticSeverity.Error
+                ? (narrow ? narrowError : error)
+                : (narrow ? narrowWarning : warning);
+            ranges.get(type)!.push(new v.Range(line, 0, line, 0));
         }
-        editor.setDecorations(normal, clear);
-        editor.setDecorations(error, errors);
-        editor.setDecorations(warning, warnings);
+        for (const [type, list] of ranges) editor.setDecorations(type, list);
     }
 
     function refresh() {
         for (const editor of v.window.visibleTextEditors) render(editor);
     }
-    ctx.subscriptions.push(normal, error, warning,
+    ctx.subscriptions.push(...types,
         v.window.onDidChangeVisibleTextEditors(refresh),
-        v.window.onDidChangeTextEditorVisibleRanges(e => render(e.textEditor, true)),
         v.workspace.onDidChangeConfiguration(e => {
             if (e.affectsConfiguration('smartCompiling.showDiagnosticIcons')) refresh();
         }),
         v.workspace.onDidChangeTextDocument(e => {
-            if (!e.contentChanges.some(c => !c.range.isSingleLine || /[\r\n]/.test(c.text))) return;
+            if (!problems.has(e.document.uri)) return;
+            if (!e.contentChanges.some(c => c.range.start.character === 0 ||
+                !c.range.isSingleLine || /[\r\n]/.test(c.text))) return;
             for (const editor of v.window.visibleTextEditors) {
                 if (editor.document === e.document) render(editor);
             }

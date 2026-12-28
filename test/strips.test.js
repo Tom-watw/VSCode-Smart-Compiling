@@ -7,12 +7,12 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
     const file = path.resolve('main.cpp');
     const problems = new Map(), commands = new Map();
     const noop = () => {};
-    let enabled = true, visibleChanged, configChanged, duringBuild, beforeRun, scrolled, changed;
-    const viewport = (a,b) => ({start:{line:a},end:{line:b}});
+    let enabled = true, visibleChanged, configChanged, duringBuild, beforeRun, changed;
+    const lines = new Map([[4,'int x;'], [5,'#warning test']]);
     const types = new Map();
     const editor = uri => ({
-        document: {uri:{fsPath:uri,scheme:'file'}, fileName:uri, languageId:'cpp', lineCount:10},
-        visibleRanges: [viewport(0,9)],
+        document: {uri:{fsPath:uri,scheme:'file'}, fileName:uri, languageId:'cpp', lineCount:10,
+            lineAt: i => ({text:lines.get(i) ?? '    x++;'})},
         setDecorations(type, ranges) { this[type] = ranges.map(r => r.start.line); }
     });
     const main = editor(file);
@@ -37,12 +37,17 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
             onDidChangeConfiguration: fn => { configChanged = fn; }
         },
         window: {
-            onDidChangeTextEditorVisibleRanges: fn => { scrolled = fn; },
             createTextEditorDecorationType: o => {
                 assert.equal(o.gutterIconPath,undefined);
                 assert.equal(o.isWholeLine,true);
-                const key = {'#AD0707':'error','#667309':'warning',transparent:'normal'}[o.before.backgroundColor];
-                types.set(key,o.before);
+                assert.equal(o.before,undefined);
+                assert.equal(o.after,undefined);
+                assert.equal(o.borderStyle,'solid');
+                assert.match(o.borderWidth,/^0 0 0 [24]px$/);
+                const level = {'#FF0000':'error','#667309':'warning'}[o.borderColor];
+                assert.ok(level);
+                const key = level + (o.borderWidth.endsWith('2px') ? 'Narrow' : '');
+                types.set(key,o);
                 return key;
             },
             visibleTextEditors:[main], activeTextEditor:main,
@@ -60,69 +65,61 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
         if (id === './compiler') return {build:async (_,force,signal,report,start) => {
             if (!output) return false;
             start([]);
-            duringBuild = [main.error,main.warning];
+            duringBuild = [...types.keys()].flatMap(k=>main[k]);
             report(output.map(line => './main.cpp:'+line).join('\n'));
             if (force) throw new Error('failed');
             return true;
         }};
         if (id === './runner') return {run:async () => {
-            beforeRun = main.warning;
+            beforeRun = main.warningNarrow;
             return {};
         }};
         return load.call(this,id,...args);
     });
     require('../dist/extension').activate({extensionUri:'.',subscriptions:[],globalStorageUri:{fsPath:'.'}});
-    assert.equal(types.size,3);
-    for (const style of types.values()) {
-        assert.equal(style.width,'4px');
-        assert.equal(style.margin,'0 4px 0 0');
-        assert.equal(style.contentText,'\u200b');
-    }
-    const all = Array.from({length:10},(_,i)=>i);
-    assert.deepEqual(main.normal,all);
+    assert.equal(types.size,4);
+    const marked = e => [...types.keys()].flatMap(k=>e[k]);
+    assert.deepEqual(marked(main),[]);
     await commands.get('smartCompiling.rebuild')();
-    assert.deepEqual(main.normal,[0,3,5,6,7,8,9]);
-    assert.deepEqual(main.error,[1,4]);
+    assert.deepEqual(main.error,[1]);
+    assert.deepEqual(main.errorNarrow,[4]);
     assert.deepEqual(main.warning,[2]);
-    const split = editor(file);
-    api.window.visibleTextEditors.push(split);
+    assert.equal(marked(main).length,3);
+
+    // Switching through a clean file and an editor with no visible ranges
+    // must never require an inline placeholder or a subsequent scroll event.
+    const other = editor(path.resolve('other.cpp'));
+    api.window.visibleTextEditors = [other];
     visibleChanged();
-    assert.deepEqual(split.error,[1,4]);
+    assert.deepEqual(marked(other),[]);
+    const split = editor(file);
+    api.window.visibleTextEditors = [main,split];
+    visibleChanged();
+    assert.deepEqual(split.error,[1]);
+    assert.deepEqual(split.errorNarrow,[4]);
     for (enabled of [false,true]) {
         configChanged({affectsConfiguration:k => k === 'smartCompiling.showDiagnosticIcons'});
         assert.deepEqual(split.warning,enabled ? [2] : []);
         assert.equal(problems.get(file).length,7);
-        assert.equal(split.normal.length,enabled ? 7 : 0);
-        assert.deepEqual(split.error,enabled ? [1,4] : []);
+        assert.equal(marked(split).length,enabled ? 3 : 0);
     }
+    lines.set(4,'    int x;');
+    changed({document:main.document,contentChanges:[{range:{start:{character:0},isSingleLine:true},text:'    '}]});
+    assert.deepEqual(main.error,[1,4]);
+    assert.deepEqual(main.errorNarrow,[]);
     output = ['6: warning: new'];
     await commands.get('smartCompiling.run')();
-    assert.deepEqual(duringBuild,[[],[]]);
+    assert.deepEqual(duringBuild,[]);
     assert.deepEqual(beforeRun,[5]);
     output = null;
     await commands.get('smartCompiling.run')();
-    assert.deepEqual(main.warning,[5]);
+    assert.deepEqual(main.warningNarrow,[5]);
     output = [];
     await commands.get('smartCompiling.run')();
-    assert.deepEqual(main.warning,[]);
-    assert.deepEqual(main.normal,all);
-    main.document.lineCount++;
-    changed({document:main.document,contentChanges:[{range:{isSingleLine:true},text:'\n'}]});
-    assert.deepEqual(main.normal,[...all,10]);
-
-    // Two sections visible on opposite sides of a very large folded region.
+    assert.deepEqual(marked(main),[]);
     main.document.lineCount = 1000000;
-    main.visibleRanges = [viewport(0,4),viewport(999980,999999)];
     output = ['999999: error: end'];
     await commands.get('smartCompiling.rebuild')();
-    assert.deepEqual(main.error,[999998]);
-    assert.ok(main.normal.length < 400);
-    assert.deepEqual(split.error,[]);
-    main.visibleRanges = [viewport(4000,4050)];
-    scrolled({textEditor:main});
-    assert.deepEqual(main.error,[]);
-    assert.ok(main.normal.includes(4020));
-    main.visibleRanges = [viewport(999980,999999)];
-    scrolled({textEditor:main});
-    assert.deepEqual(main.error,[999998]);
+    assert.deepEqual(marked(main),[999998]);
+    assert.deepEqual(marked(split),[]);
 });
