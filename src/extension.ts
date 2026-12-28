@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { build, Build } from './compiler';
 import { run } from './runner';
+import { diagnosticIcons } from './icons';
 import { JobQueue } from './queue';
 
 const jobs = new JobQueue();
@@ -43,6 +44,7 @@ function diagnostics(collection:v.DiagnosticCollection, cwd:string, messages:str
 export function activate(ctx:v.ExtensionContext) {
     const log = v.window.createOutputChannel('智能编译');
     const problems = v.languages.createDiagnosticCollection('smartCompiling');
+    const refreshIcons = diagnosticIcons(ctx,problems);
     const context = (name:string,value:boolean) => v.commands.executeCommand('setContext','smartCompiling.'+name,value);
     const status = (s:string) => {
         log.appendLine(s);
@@ -90,8 +92,15 @@ export function activate(ctx:v.ExtensionContext) {
                     if (messages.length < 2000000) messages+=s;
                 },args=>{
                     problems.clear();
+                    refreshIcons();
                     status('正在编译 '+path.basename(source));
                     if (get('showCompileCommand')) log.appendLine(JSON.stringify([b.compiler,...args]));
+                }).finally(() => {
+                    // Publish warnings before starting a possibly long-running program.
+                    if (messages && !signal.aborted) {
+                        diagnostics(problems,dir,messages);
+                        refreshIcons();
+                    }
                 });
                 signal.throwIfAborted();
                 if (doc.isClosed || doc.isDirty || doc.version!==version) throw new Error('编辑内容发生变化，请重试。');
@@ -115,7 +124,6 @@ export function activate(ctx:v.ExtensionContext) {
                 log.show(true);
                 void v.window.showErrorMessage('智能编译：'+message);
             } finally {
-                if (messages) diagnostics(problems,dir,messages);
                 void context('busy',false);
             }
         });

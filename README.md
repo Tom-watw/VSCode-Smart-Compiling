@@ -51,3 +51,11 @@ npm run package
 ```
 
 主入口在 `src/extension.ts`。编译、缓存、任务调度和原生终端分别在 `src/compiler.ts`、`src/queue.ts` 和 `src/runner.ts`。本项目遵循仓库中的 GPLv3 许可证。
+
+## 编译图标（v1.1.0）
+
+行号左侧的灰色圆点表示警告，红底黄叉表示错误。同一行只显示一个图标，错误优先。图标与断点并排显示。请保持 VS Code 的 `editor.glyphMargin` 开启。
+
+每次实际编译开始时清空旧图标，编译结束后立即显示本次结果。F11 复用已有程序时保留上次结果。取消编译时不显示不完整的诊断。
+
+在设置中搜索 `smartCompiling.showDiagnosticIcons` 可随时切换，默认开启。关闭只隐藏图标，不影响「问题」面板和断点。
