@@ -18,7 +18,7 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
     const main = editor(file);
     const settings = {compilerPath:process.execPath,outputDirectory:'.',workingDirectory:'.'};
     const api = {
-        Uri: {file: fsPath => ({fsPath})},
+        Uri: {joinPath:path.join, file: fsPath => ({fsPath})},
         Position: class {
             constructor(line) { this.line = line; }
             translate() { return this; }
@@ -38,15 +38,16 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
         },
         window: {
             createTextEditorDecorationType: o => {
-                assert.equal(o.gutterIconPath,undefined);
                 assert.equal(o.isWholeLine,true);
                 assert.equal(o.before,undefined);
                 assert.equal(o.after,undefined);
-                assert.equal(o.borderStyle,'solid');
-                assert.match(o.borderWidth,/^0 0 0 [24]px$/);
-                const level = {'#FF0000':'error','#667309':'warning'}[o.borderColor];
-                assert.ok(level);
-                const key = level + (o.borderWidth.endsWith('2px') ? 'Narrow' : '');
+                assert.equal(o.borderWidth,undefined);
+                const key = path.basename(o.gutterIconPath,'-strip.svg');
+                const color = {error:'#FF0000',warning:'#667309'}[key];
+                assert.ok(color);
+                assert.ok(require('node:fs').readFileSync(o.gutterIconPath,'utf8').includes(color));
+                assert.match(o.gutterIconSize,/right:0;/);
+                assert.match(o.gutterIconSize,/pointer-events:none/);
                 types.set(key,o);
                 return key;
             },
@@ -71,18 +72,18 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
             return true;
         }};
         if (id === './runner') return {run:async () => {
-            beforeRun = main.warningNarrow;
+            beforeRun = main.warning;
             return {};
         }};
         return load.call(this,id,...args);
     });
     require('../dist/extension').activate({extensionUri:'.',subscriptions:[],globalStorageUri:{fsPath:'.'}});
-    assert.equal(types.size,4);
+    assert.equal(types.size,2);
+    assert.equal(types.get('error').gutterIconSize,types.get('warning').gutterIconSize);
     const marked = e => [...types.keys()].flatMap(k=>e[k]);
     assert.deepEqual(marked(main),[]);
     await commands.get('smartCompiling.rebuild')();
-    assert.deepEqual(main.error,[1]);
-    assert.deepEqual(main.errorNarrow,[4]);
+    assert.deepEqual(main.error,[1,4]);
     assert.deepEqual(main.warning,[2]);
     assert.equal(marked(main).length,3);
 
@@ -95,8 +96,7 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
     const split = editor(file);
     api.window.visibleTextEditors = [main,split];
     visibleChanged();
-    assert.deepEqual(split.error,[1]);
-    assert.deepEqual(split.errorNarrow,[4]);
+    assert.deepEqual(split.error,[1,4]);
     for (enabled of [false,true]) {
         configChanged({affectsConfiguration:k => k === 'smartCompiling.showDiagnosticIcons'});
         assert.deepEqual(split.warning,enabled ? [2] : []);
@@ -106,14 +106,16 @@ test('G++ diagnostics, strip priority, split editors, toggle and recompile', asy
     lines.set(4,'    int x;');
     changed({document:main.document,contentChanges:[{range:{start:{character:0},isSingleLine:true},text:'    '}]});
     assert.deepEqual(main.error,[1,4]);
-    assert.deepEqual(main.errorNarrow,[]);
+    lines.set(4,'int x;');
+    changed({document:main.document,contentChanges:[{range:{start:{character:0},isSingleLine:true},text:'int x;'}]});
+    assert.deepEqual(main.error,[1,4]);
     output = ['6: warning: new'];
     await commands.get('smartCompiling.run')();
     assert.deepEqual(duringBuild,[]);
     assert.deepEqual(beforeRun,[5]);
     output = null;
     await commands.get('smartCompiling.run')();
-    assert.deepEqual(main.warningNarrow,[5]);
+    assert.deepEqual(main.warning,[5]);
     output = [];
     await commands.get('smartCompiling.run')();
     assert.deepEqual(marked(main),[]);
