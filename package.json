@@ -2,7 +2,7 @@
   "name": "smart-compiling",
   "displayName": "智能编译",
   "description": "面向 C++ 算法竞赛的单文件编译运行工具。F9 强制编译，F11 按需编译并重启，Shift+F5 停止。",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "Tom-watw",
   "license": "GPL-3.0-only",
   "repository": {
@@ -143,7 +143,7 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "在行号左侧显示 G++ 编译错误和警告图标。同一行优先显示错误。"
+          "description": "在折叠箭头右侧预留编译提示条。错误显示红色，警告显示黄色，同一行优先显示错误。"
         },
         "smartCompiling.showCompileCommand": {
           "type": "boolean",
